@@ -1,0 +1,30 @@
+{
+  "name": "Expanimator",
+  "tree": {
+    "$className": "Folder",
+    "Expanimator": {
+      "$className": "Folder",
+      "MainPlugin": {
+        "$path": "src/MainPlugin.server.luau"
+      },
+      "Core": {
+        "$path": "src/Core"
+      },
+      "Data": {
+        "$path": "src/Data"
+      },
+      "Animation": {
+        "$path": "src/Animation"
+      },
+      "Export": {
+        "$path": "src/Export"
+      },
+      "View": {
+        "$path": "src/View"
+      },
+      "UI": {
+        "$path": "src/UI"
+      }
+    }
+  }
+}
