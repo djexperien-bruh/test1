@@ -1483,6 +1483,32 @@ function TimelineUI:BuildRuler(project: any, width: number)
 	for _, child in ipairs(self._rulerContent:GetChildren()) do
 		child:Destroy()
 	end
+	local loopIn = math.clamp(project.LoopIn or 0, 0, project.TotalFrames)
+	local loopOut = math.clamp(project.LoopOut or project.TotalFrames, loopIn, project.TotalFrames)
+	if loopOut > loopIn then
+		UIBuilder.Frame(self._rulerContent, {
+			BackgroundColor3 = T.Accent,
+			BackgroundTransparency = 0.55,
+			Size = UDim2.new(0, (loopOut - loopIn) * self.PxPerFrame, 0, 3),
+			Position = UDim2.new(0, loopIn * self.PxPerFrame, 0, 0),
+			ZIndex = 3,
+		})
+		UIBuilder.Label(self._rulerContent, "IN", {
+			Size = UDim2.new(0, 24, 0, 12),
+			Position = UDim2.new(0, loopIn * self.PxPerFrame + 2, 0, 2),
+			TextSize = 8,
+			TextColor3 = T.Accent,
+			ZIndex = 4,
+		})
+		UIBuilder.Label(self._rulerContent, "OUT", {
+			Size = UDim2.new(0, 30, 0, 12),
+			Position = UDim2.new(0, loopOut * self.PxPerFrame - 30, 0, 2),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextSize = 8,
+			TextColor3 = T.Accent,
+			ZIndex = 4,
+		})
+	end
 	local candidates = { 1, 2, 5, 10, 15, 30, 60, 120, 300, 600 }
 	local step = 1
 	for _, candidate in ipairs(candidates) do
@@ -1524,6 +1550,26 @@ function TimelineUI:BuildGrid(project: any, total: number, width: number)
 	local step = 10
 	while step * self.PxPerFrame < 40 do
 		step *= 2
+	end
+	local loopIn = math.clamp(project.LoopIn or 0, 0, project.TotalFrames)
+	local loopOut = math.clamp(project.LoopOut or project.TotalFrames, loopIn, project.TotalFrames)
+	if loopOut > loopIn then
+		UIBuilder.Frame(self._dopeContent, {
+			BackgroundColor3 = T.Accent,
+			BackgroundTransparency = 0.93,
+			Size = UDim2.new(0, (loopOut - loopIn) * self.PxPerFrame, 0, total),
+			Position = UDim2.new(0, loopIn * self.PxPerFrame, 0, 0),
+			ZIndex = 0,
+		})
+		for _, frame in ipairs({ loopIn, loopOut }) do
+			UIBuilder.Frame(self._dopeContent, {
+				BackgroundColor3 = T.Accent,
+				BackgroundTransparency = 0.45,
+				Size = UDim2.new(0, 1, 0, total),
+				Position = UDim2.new(0, frame * self.PxPerFrame, 0, 0),
+				ZIndex = 2,
+			})
+		end
 	end
 	for frame = 0, project.TotalFrames, step do
 		UIBuilder.Frame(self._dopeContent, {

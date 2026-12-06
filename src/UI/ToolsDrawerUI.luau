@@ -206,6 +206,11 @@ function ToolsDrawer:BuildInspector()
 	end
 
 	if active and active.TrackId == track.Id then
+		self:BuildKeyInspector(track, active)
+	end
+	self:BuildTimeRange()
+
+	if active and active.TrackId == track.Id then
 		local valueSection, valueContent = UIBuilder.Section(self._content, "VALUE — " .. active.Channel)
 		local current = self.Engine:ReadCurrentValue(track, active.Channel)
 		local typeName = typeof(current)
@@ -342,6 +347,304 @@ function ToolsDrawer:BuildInspector()
 	})
 	deleteKeys.MouseButton1Click:Connect(function()
 		self.Engine:DeleteSelectedKeys()
+	end)
+end
+
+-- A small interactive cubic-bezier canvas. The two round handles can be
+-- dragged; the curve is redrawn with 32 segments and committed on mouse-up so
+-- a drag is one undo step instead of one step per mouse-move.
+function ToolsDrawer:BuildBezierCanvas(parent: Instance, initial: { number }, onChange: (any) -> ())
+	local holder = UIBuilder.Frame(parent, {
+		BackgroundColor3 = T.PanelDark,
+		Size = UDim2.new(1, 0, 0, 164),
+		ClipsDescendants = true,
+	})
+	UIBuilder.Corner(holder, 6)
+	UIBuilder.Stroke(holder, T.Border, 1)
+	local canvas = UIBuilder.Frame(holder, {
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 8, 0, 8),
+		Size = UDim2.new(1, -16, 1, -16),
+		ClipsDescendants = true,
+	})
+	for i = 0, 4 do
+		UIBuilder.Frame(canvas, {
+			BackgroundColor3 = T.Grid,
+			Size = UDim2.new(0, 1, 1, 0),
+			Position = UDim2.new(i / 4, 0, 0, 0),
+			ZIndex = 1,
+		})
+		UIBuilder.Frame(canvas, {
+			BackgroundColor3 = T.Grid,
+			Size = UDim2.new(1, 0, 0, 1),
+			Position = UDim2.new(0, 0, i / 4, 0),
+			ZIndex = 1,
+		})
+	end
+	local guide = UIBuilder.Frame(canvas, {
+		BackgroundColor3 = T.Border,
+		Size = UDim2.new(0, 1, 0, 1),
+		AnchorPoint = Vector2.new(0, 0.5),
+		ZIndex = 1,
+	})
+	local line1 = UIBuilder.Frame(canvas, {
+		BackgroundColor3 = T.TextFaint,
+		Size = UDim2.new(0, 1, 0, 1),
+		AnchorPoint = Vector2.new(0, 0.5),
+		ZIndex = 2,
+	})
+	local line2 = UIBuilder.Frame(canvas, {
+		BackgroundColor3 = T.TextFaint,
+		Size = UDim2.new(0, 1, 0, 1),
+		AnchorPoint = Vector2.new(0, 0.5),
+		ZIndex = 2,
+	})
+	local segments = {}
+	for i = 1, 32 do
+		segments[i] = UIBuilder.Frame(canvas, {
+			BackgroundColor3 = T.Accent,
+			Size = UDim2.new(0, 1, 0, 2),
+			AnchorPoint = Vector2.new(0, 0.5),
+			ZIndex = 3,
+		})
+	end
+	local handle1 = UIBuilder.Frame(canvas, {
+		BackgroundColor3 = T.Accent,
+		Size = UDim2.new(0, 12, 0, 12),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 5,
+	})
+	local handle2 = UIBuilder.Frame(canvas, {
+		BackgroundColor3 = T.Accent,
+		Size = UDim2.new(0, 12, 0, 12),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 5,
+	})
+	UIBuilder.Corner(handle1, 6)
+	UIBuilder.Corner(handle2, 6)
+	local overlay = Instance.new("TextButton")
+	overlay.BackgroundTransparency = 1
+	overlay.Text = ""
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.ZIndex = 10
+	overlay.Parent = canvas
+	local bez = { initial[1] or 0.42, initial[2] or 0, initial[3] or 0.58, initial[4] or 1 }
+
+	local function place(segment: Frame, x1: number, y1: number, x2: number, y2: number)
+		local dx, dy = x2 - x1, y2 - y1
+		segment.Position = UDim2.new(0, (x1 + x2) * 0.5, 0, (y1 + y2) * 0.5)
+		segment.Size = UDim2.new(0, math.max(1, math.sqrt(dx * dx + dy * dy)), 0, 2)
+		segment.Rotation = math.deg(math.atan2(dy, dx))
+	end
+	local function cubic(a: number, b: number, c: number, d: number, t: number): number
+		local u = 1 - t
+		return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t * d
+	end
+	local function draw()
+		local w, h = canvas.AbsoluteSize.X, canvas.AbsoluteSize.Y
+		if w < 2 or h < 2 then
+			return
+		end
+		local p1x, p1y = bez[1] * w, (1 - bez[2]) * h
+		local p2x, p2y = bez[3] * w, (1 - bez[4]) * h
+		handle1.Position = UDim2.new(0, p1x, 0, p1y)
+		handle2.Position = UDim2.new(0, p2x, 0, p2y)
+		place(guide, 0, h, w, 0)
+		place(line1, 0, h, p1x, p1y)
+		place(line2, w, 0, p2x, p2y)
+		for i = 1, 32 do
+			local t0, t1 = (i - 1) / 32, i / 32
+			local x0 = cubic(0, bez[1], bez[3], 1, t0) * w
+			local y0 = (1 - cubic(0, bez[2], bez[4], 1, t0)) * h
+			local x1 = cubic(0, bez[1], bez[3], 1, t1) * w
+			local y1 = (1 - cubic(0, bez[2], bez[4], 1, t1)) * h
+			place(segments[i], x0, y0, x1, y1)
+		end
+	end
+
+	local dragging = nil
+	local function updateFromMouse(x: number, y: number)
+		local w, h = canvas.AbsoluteSize.X, canvas.AbsoluteSize.Y
+		local px = math.clamp(x / math.max(1, w), 0, 1)
+		local py = math.clamp(1 - y / math.max(1, h), -0.5, 1.5)
+		if dragging == 1 then
+			bez[1], bez[2] = px, py
+		elseif dragging == 2 then
+			bez[3], bez[4] = px, py
+		end
+		draw()
+	end
+	overlay.MouseButton1Down:Connect(function(x, y)
+		local w, h = canvas.AbsoluteSize.X, canvas.AbsoluteSize.Y
+		local px, py = x / math.max(1, w), 1 - y / math.max(1, h)
+		local d1 = (px - bez[1]) ^ 2 + (py - bez[2]) ^ 2
+		local d2 = (px - bez[3]) ^ 2 + (py - bez[4]) ^ 2
+		dragging = d1 <= d2 and 1 or 2
+		updateFromMouse(x, y)
+	end)
+	overlay.MouseMoved:Connect(function(x, y)
+		if dragging then
+			updateFromMouse(x, y)
+		end
+	end)
+	overlay.MouseButton1Up:Connect(function()
+		if dragging then
+			dragging = nil
+			onChange({ bez[1], bez[2], bez[3], bez[4] })
+		end
+	end)
+	canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(draw)
+	draw()
+	return holder
+end
+
+function ToolsDrawer:BuildKeyInspector(track: any, active: any)
+	local selected = self.Engine:SelectedKeys()
+	local section, content = UIBuilder.Section(self._content, "KEYFRAMES")
+	if #selected == 0 then
+		hint(content, "Click key diamonds in the dope sheet. Shift-click adds to the selection; drag a diamond to retime it.")
+		return
+	end
+	local first = selected[1]
+	local mixed = false
+	for _, entry in ipairs(selected) do
+		if entry.Key.Easing ~= first.Key.Easing then
+			mixed = true
+			break
+		end
+	end
+	UIBuilder.Label(content, ("%d selected • %s / %s%s"):format(
+		#selected,
+		first.Track.Name,
+		first.Channel,
+		mixed and " • mixed easing" or ""
+	), {
+		Size = UDim2.new(1, 0, 0, 18),
+		TextSize = 10,
+		TextColor3 = T.TextDim,
+	})
+	local nudgeRow = UIBuilder.Frame(content, {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 26),
+	})
+	local function nudgeButton(text: string, x: number, width: number, callback: () -> ())
+		local button = UIBuilder.Button(nudgeRow, text, {
+			Size = UDim2.new(0, width, 0, 26),
+			Position = UDim2.new(0, x, 0, 0),
+			TextSize = 10,
+		})
+		button.MouseButton1Click:Connect(callback)
+	end
+	nudgeButton("-1 frame", 0, 76, function()
+		self.Engine:NudgeSelectedKeys(-1)
+		self:Refresh()
+	end)
+	nudgeButton("Go to", 80, 64, function()
+		self.Engine:SetFrame(first.Key.Frame)
+	end)
+	nudgeButton("+1 frame", 148, 76, function()
+		self.Engine:NudgeSelectedKeys(1)
+		self:Refresh()
+	end)
+	UIBuilder.Label(content, "EASING", {
+		Size = UDim2.new(1, 0, 0, 16),
+		TextSize = 10,
+		TextColor3 = T.TextFaint,
+	})
+	local styles = {
+		"Auto", "Linear", "Sine", "Cubic", "Quart", "Quint", "Exponential",
+		"Circular", "Back", "Elastic", "Bounce", "Constant", "Bezier",
+	}
+	UIBuilder.Dropdown(content, styles, first.Key.Easing or "Auto", function(style)
+		self.Engine:SetKeyEasing(selected, style, first.Key.Direction or "InOut")
+		self:Refresh()
+	end)
+	UIBuilder.Dropdown(content, { "In", "Out", "InOut", "OutIn" }, first.Key.Direction or "InOut", function(direction)
+		self.Engine:SetKeyEasing(selected, first.Key.Easing or "Auto", direction)
+		self:Refresh()
+	end)
+	local weight = 50
+	UIBuilder.Slider(content, "Breakdown weight (%)", 0, 100, 50, function(value)
+		weight = value
+	end)
+	local breakdown = UIBuilder.Button(content, "Apply breakdown on active channel", {
+		Size = UDim2.new(1, 0, 0, 26),
+	})
+	breakdown.MouseButton1Click:Connect(function()
+		self.Engine:Breakdown(weight / 100, active.Channel)
+		self:Refresh()
+	end)
+	local bez = first.Key.Bezier or { 0.42, 0, 0.58, 1 }
+	UIBuilder.Label(content, ("BEZIER  %.2f, %.2f, %.2f, %.2f — drag the handles"):format(bez[1], bez[2], bez[3], bez[4]), {
+		Size = UDim2.new(1, 0, 0, 16),
+		TextSize = 10,
+		TextColor3 = T.TextFaint,
+	})
+	UIBuilder.Dropdown(content, {
+		{ Label = "Smooth in-out", Value = { 0.42, 0, 0.58, 1 } },
+		{ Label = "Ease in", Value = { 0.42, 0, 1, 1 } },
+		{ Label = "Ease out", Value = { 0, 0, 0.58, 1 } },
+		{ Label = "Snap", Value = { 0.8, 0, 0.2, 1 } },
+		{ Label = "Overshoot", Value = { 0.34, 1.56, 0.64, 1 } },
+	}, "Bezier preset", function(preset)
+		self.Engine:SetKeyBezier(selected, preset.Value)
+		self:Refresh()
+	end)
+	self:BuildBezierCanvas(content, bez, function(newBez)
+		self.Engine:SetKeyBezier(selected, newBez)
+		self:Refresh()
+	end)
+	hint(content, "Bezier handles are clamped on X so the timing curve stays a function of time; Y may overshoot.")
+end
+
+function ToolsDrawer:BuildTimeRange()
+	local section, content = UIBuilder.Section(self._content, "TIME RANGE")
+	hint(content, "Ripple edits move every later key, marker and subtitle. The loop range follows automatically.")
+	local _, framesBox = UIBuilder.NumberField(content, "Frames", 10, nil)
+	local actionRow = UIBuilder.Frame(content, {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 28),
+	})
+	local insert = UIBuilder.Button(actionRow, "Insert at playhead", {
+		Size = UDim2.new(0.48, 0, 1, 0),
+		Position = UDim2.new(0, 0, 0, 0),
+		BackgroundColor3 = T.AccentDim,
+		TextSize = 10,
+	})
+	local remove = UIBuilder.Button(actionRow, "Remove at playhead", {
+		Size = UDim2.new(0.48, 0, 1, 0),
+		Position = UDim2.new(0.52, 0, 0, 0),
+		BackgroundColor3 = T.DangerDim,
+		TextColor3 = T.Danger,
+		TextSize = 10,
+	})
+	insert.MouseButton1Click:Connect(function()
+		self.Engine:InsertTime(tonumber(framesBox.Text) or 10, self.Engine.Frame)
+		self:Refresh()
+	end)
+	remove.MouseButton1Click:Connect(function()
+		self.Engine:RemoveTime(tonumber(framesBox.Text) or 10, self.Engine.Frame)
+		self:Refresh()
+	end)
+	local loopRow = UIBuilder.Frame(content, {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 26),
+	})
+	local loopIn = UIBuilder.Button(loopRow, "Loop in here", {
+		Size = UDim2.new(0.48, 0, 1, 0),
+		Position = UDim2.new(0, 0, 0, 0),
+		TextSize = 10,
+	})
+	local loopOut = UIBuilder.Button(loopRow, "Loop out here", {
+		Size = UDim2.new(0.48, 0, 1, 0),
+		Position = UDim2.new(0.52, 0, 0, 0),
+		TextSize = 10,
+	})
+	loopIn.MouseButton1Click:Connect(function()
+		self.Engine:SetLoopIn(self.Engine.Frame)
+	end)
+	loopOut.MouseButton1Click:Connect(function()
+		self.Engine:SetLoopOut(self.Engine.Frame)
 	end)
 end
 

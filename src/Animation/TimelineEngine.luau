@@ -2056,6 +2056,110 @@ function TimelineEngine:SetLoopOut(frame: number?)
 	end
 end
 
+-- Ripple editing: insert empty time at the playhead (or a given frame) and
+-- move every later key, marker and subtitle. This is the timeline equivalent
+-- of "insert frames" in a video editor and makes room for new action without
+-- retiming the rest of a cutscene by hand.
+function TimelineEngine:InsertTime(frames: number?, atFrame: number?): number
+	if not self.Project then
+		return 0
+	end
+	local count = math.max(1, math.floor(tonumber(frames) or 10))
+	local at = math.clamp(math.floor((tonumber(atFrame) or self.Frame) + 0.5), 0, self.Project.TotalFrames)
+	self:PushUndo("Insert Time")
+	local project = self.Project
+	project.TotalFrames += count
+	if project.LoopIn >= at then
+		project.LoopIn += count
+	end
+	if project.LoopOut >= at then
+		project.LoopOut += count
+	end
+	project.LoopIn = math.clamp(project.LoopIn, 0, project.TotalFrames)
+	project.LoopOut = math.clamp(project.LoopOut, project.LoopIn, project.TotalFrames)
+	for _, track in ipairs(project.Tracks) do
+		for _, channel in pairs(track.Channels) do
+			for _, key in ipairs(channel.Keys) do
+				if key.Frame >= at then
+					key.Frame += count
+				end
+			end
+		end
+	end
+	if self.Frame >= at then
+		self.Frame = math.min(project.TotalFrames, self.Frame + count)
+	end
+	self.KeySelection = {}
+	self:FireChanged()
+	self:EvaluateAtFrame(self.Frame)
+	self:Notify(("Inserted %d frame(s) at %d"):format(count, at), "ok")
+	return count
+end
+
+-- Delete a span of time and close the gap. Keys inside the span are removed;
+-- keys after it ripple left. Loop points follow the edit so previews stay
+-- inside the new duration.
+function TimelineEngine:RemoveTime(frames: number?, atFrame: number?): number
+	if not self.Project then
+		return 0
+	end
+	local project = self.Project
+	local at = math.clamp(math.floor((tonumber(atFrame) or self.Frame) + 0.5), 0, project.TotalFrames)
+	local count = math.min(project.TotalFrames - at, math.max(1, math.floor(tonumber(frames) or 10)))
+	if count <= 0 then
+		return 0
+	end
+	self:PushUndo("Remove Time")
+	project.TotalFrames = math.max(1, project.TotalFrames - count)
+	local function adjustLoop(value: number): number
+		if value > at then
+			return value - count
+		end
+		return value
+	end
+	project.LoopIn = math.clamp(adjustLoop(project.LoopIn), 0, project.TotalFrames)
+	project.LoopOut = math.clamp(adjustLoop(project.LoopOut), project.LoopIn, project.TotalFrames)
+	local removed = 0
+	for _, track in ipairs(project.Tracks) do
+		for _, channel in pairs(track.Channels) do
+			for i = #channel.Keys, 1, -1 do
+				local key = channel.Keys[i]
+				if key.Frame >= at and key.Frame < at + count then
+					table.remove(channel.Keys, i)
+					removed += 1
+				elseif key.Frame >= at + count then
+					key.Frame -= count
+				end
+			end
+			-- Ripple edits can collapse two keys onto the same frame. Keep the
+			-- later one (it represents the most recent pose) and re-sort.
+			local seen = {}
+			for i = #channel.Keys, 1, -1 do
+				local frameKey = math.floor(channel.Keys[i].Frame * 100 + 0.5)
+				if seen[frameKey] then
+					table.remove(channel.Keys, i)
+				else
+					seen[frameKey] = true
+				end
+			end
+			table.sort(channel.Keys, function(a, b)
+				return a.Frame < b.Frame
+			end)
+		end
+	end
+	if self.Frame >= at + count then
+		self.Frame -= count
+	elseif self.Frame >= at then
+		self.Frame = at
+	end
+	self.Frame = math.clamp(self.Frame, 0, project.TotalFrames)
+	self.KeySelection = {}
+	self:FireChanged()
+	self:EvaluateAtFrame(self.Frame)
+	self:Notify(("Removed %d frame(s) and %d key(s)"):format(count, removed), "ok")
+	return count
+end
+
 function TimelineEngine:IsPlaying(): boolean
 	return self.Playing
 end
@@ -2695,6 +2799,29 @@ function TimelineEngine:Breakdown(weight: number, onlyChannel: string?): number
 		self:Notify(("Breakdown %d%% on %d channel(s)"):format(math.floor(weight * 100 + 0.5), count), "ok")
 	end
 	return count
+end
+
+function TimelineEngine:NudgeSelectedKeys(delta: number): number
+	local selected = self:SelectedKeys()
+	local step = tonumber(delta) or 0
+	if #selected == 0 or step == 0 then
+		return 0
+	end
+	self:PushUndo("Nudge Keys")
+	local touched = {}
+	for _, entry in ipairs(selected) do
+		entry.Key.Frame = math.max(0, entry.Key.Frame + step)
+		touched[entry.Track.Channels[entry.Channel]] = true
+	end
+	for channel in pairs(touched) do
+		table.sort(channel.Keys, function(a, b)
+			return a.Frame < b.Frame
+		end)
+	end
+	self:FireChanged()
+	self:EvaluateAtFrame(self.Frame)
+	self:Notify(("Nudged %d key(s) by %+d frame(s)"):format(#selected, step), "ok")
+	return #selected
 end
 
 function TimelineEngine:ScaleSelected(factor: number)

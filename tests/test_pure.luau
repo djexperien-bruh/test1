@@ -9,6 +9,7 @@ end
 
 local Interpolation = require("../src/Animation/Interpolation")
 local Signal = require("../src/Core/Signal")
+local Util = require("../src/Core/Util")
 
 local passed = 0
 local failed = 0
@@ -110,6 +111,83 @@ local ok = pcall(function()
 	signal:Fire(5)
 end)
 check(ok and survived, "listener errors are isolated")
+
+local disconnectDuringFire = 0
+local temporary
+temporary = signal:Connect(function()
+	disconnectDuringFire += 1
+	if temporary then
+		temporary:Disconnect()
+	end
+end)
+signal:Fire(6)
+signal:Fire(7)
+check(disconnectDuringFire == 1, "disconnect during fire is safe")
+signal:DisconnectAll()
+signal:Fire(8)
+check(disconnectDuringFire == 1, "disconnect all clears listeners")
+
+-- More easing / interpolation edge cases ------------------------------
+check(near(Interpolation.Ease("Linear", "OutIn", 0.25), 0.25), "linear out-in midpoint")
+check(near(Interpolation.Ease("Cubic", "OutIn", 0.25), 0.4375), "cubic out-in quarter")
+check(near(Interpolation.BezierTransform(2, -1, -3, 2, 0.5), Interpolation.BezierTransform(1, -1, 0, 2, 0.5)), "bezier x control points clamp")
+local defaultBez = Interpolation.BezierFromKey({})
+check(defaultBez[1] == 0.25 and defaultBez[4] == 1, "default bezier preset")
+local customBez = Interpolation.BezierFromKey({ Bezier = { 0.1, 0.2, 0.3, 0.4 } })
+check(near(customBez[2], 0.2) and near(customBez[3], 0.3), "custom bezier is copied")
+local evaluated = Interpolation.Evaluate(
+	{ Frame = 0, Value = 0, Easing = "Linear" },
+	{ Frame = 10, Value = 20, Easing = "Linear" },
+	5
+)
+check(near(evaluated, 10), "evaluate interpolates between keys")
+check(Interpolation.IsCycle({}) == false, "short key lists are not cycles")
+check(Interpolation.IsCycle({ { Value = 1 }, { Value = 2 }, { Value = 1 } }) == true, "matching endpoints form a cycle")
+check(Interpolation.IsCycle({ { Value = 1 }, { Value = 2 }, { Value = 3 } }) == false, "different endpoints are not a cycle")
+local slopeKeys = { { Frame = 0, Value = 0 }, { Frame = 10, Value = 20 }, { Frame = 20, Value = 0 } }
+check(near(Interpolation.KeySlope(slopeKeys, 3), -2), "key slope at the last key")
+check(near(Interpolation.KeySlope(slopeKeys, 3) + Interpolation.KeySlope(slopeKeys, 1), 0), "key slopes are symmetric")
+check(near(Interpolation.KeySlope({}, 1), 0), "missing key has zero slope")
+local noiseA = Interpolation.Perlin1D(1.5, 42)
+local noiseB = Interpolation.Perlin1D(1.5, 42)
+check(near(noiseA, noiseB) and noiseA >= -1 and noiseA <= 1, "perlin is deterministic and bounded")
+
+-- Utility helpers ------------------------------------------------------
+check(Util.Clamp(5, 0, 3) == 3 and Util.Clamp(-1, 0, 3) == 0, "clamp bounds")
+check(Util.Round(2.6, 1) == 3 and Util.Round(2.4, 1) == 2, "round to step")
+check(Util.Round(2.6, 0) == 2.6, "non-positive round step is a no-op")
+check(Util.SnapFrame(7, 5) == 5 and Util.SnapFrame(8, 5) == 10, "snap frame")
+check(Util.NearlyEqual(1, 1.0000001) and not Util.NearlyEqual(1, 1.1), "nearly equal")
+check(near(Util.Lerp(10, 20, 0.25), 12.5), "lerp")
+check(near(Util.Smoothstep(-1), 0) and near(Util.Smoothstep(2), 1), "smoothstep clamps")
+check(Util.Sign(10) == 1 and Util.Sign(-10) == -1 and Util.Sign(0) == 0, "sign")
+check(Util.Timecode(90, 30) == "00:03:00", "timecode mm:ss:ff")
+check(Util.Timecode(3661 * 30, 30) == "1:01:01:00", "timecode includes hours")
+check(Util.ParseTime("120", 30) == 120, "parse raw frames")
+check(Util.ParseTime("4s", 30) == 120, "parse seconds")
+check(Util.ParseTime("1:30", 30) == 2700, "parse mm:ss")
+check(Util.ParseTime("01:02:03", 30) == 111690, "parse hh:mm:ss")
+check(Util.ParseTime("nonsense", 30) == nil, "reject invalid time")
+check(Util.FormatSeconds(45, 30) == "1.50s", "format seconds")
+check(Util.FormatSeconds(1800, 30) == "1m 0.0s", "format minutes")
+local source = { A = 1, B = { C = 2 } }
+local copied = Util.DeepCopy(source)
+copied.B.C = 99
+check(source.B.C == 2, "deep copy is independent")
+source.Self = source
+local cyclic = Util.DeepCopy(source)
+check(cyclic.Self == cyclic, "deep copy preserves cycles")
+check(Util.ShallowCopy(nil).A == nil, "shallow copy handles nil")
+check(Util.TableContains({ 1, 2, 3 }, 2) and not Util.TableContains({ 1 }, 4), "table contains")
+check(Util.TableIndexOf({ "a", "b" }, "b") == 2, "table index")
+local removable = { "a", "b", "c" }
+check(Util.TableRemoveValue(removable, "b") and #removable == 2, "table remove value")
+check(Util.CountKeys({ A = 1, B = 2 }) == 2, "count keys")
+check(Util.FormatNumber(2.6) == "3" and Util.FormatNumber(2.345, 2) == "2.35", "format number")
+check(Util.FormatCount(999) == "999" and Util.FormatCount(1500) == "1.5k" and Util.FormatCount(2000000) == "2.0M", "format count")
+check(Util.JoinNames({ "a", "b", "c", "d" }, 2) == "a, b +2 more", "join names truncates")
+local idA, idB = Util.NewId("test"), Util.NewId("test")
+check(idA ~= idB and string.sub(idA, 1, 5) == "test_", "new id is unique and prefixed")
 
 print(("PASS %d / %d"):format(passed, passed + failed))
 if failed > 0 then

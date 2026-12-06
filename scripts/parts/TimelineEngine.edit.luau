@@ -501,6 +501,29 @@ function TimelineEngine:Breakdown(weight: number, onlyChannel: string?): number
 	return count
 end
 
+function TimelineEngine:NudgeSelectedKeys(delta: number): number
+	local selected = self:SelectedKeys()
+	local step = tonumber(delta) or 0
+	if #selected == 0 or step == 0 then
+		return 0
+	end
+	self:PushUndo("Nudge Keys")
+	local touched = {}
+	for _, entry in ipairs(selected) do
+		entry.Key.Frame = math.max(0, entry.Key.Frame + step)
+		touched[entry.Track.Channels[entry.Channel]] = true
+	end
+	for channel in pairs(touched) do
+		table.sort(channel.Keys, function(a, b)
+			return a.Frame < b.Frame
+		end)
+	end
+	self:FireChanged()
+	self:EvaluateAtFrame(self.Frame)
+	self:Notify(("Nudged %d key(s) by %+d frame(s)"):format(#selected, step), "ok")
+	return #selected
+end
+
 function TimelineEngine:ScaleSelected(factor: number)
 	local selected = self:SelectedKeys()
 	if #selected < 2 then

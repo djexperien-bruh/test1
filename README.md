@@ -2,13 +2,12 @@
 
 **A Moon Animator 2-style animation and cutscene studio for Roblox Studio — rebuilt from scratch as a dockable, dependency-free plugin.**
 
-Expanimator is the successor to [ExpAnimator Studio](https://github.com/Expstudiooficial/Expanimator). It keeps the workflow that made the original useful — rig posing, a dope sheet, keying, IK, pose tools and one-click export — and rebuilds the implementation around a safer data model, a real undo history, transactional export, a standalone cutscene runtime and a substantially more polished editor shell.
+Expanimator is the successor to ExpAnimator Studio. It keeps the workflow that made the original useful — rig posing, a dope sheet, keying, IK, pose tools and one-click export — and rebuilds the implementation around a safer data model, a real undo history, transactional export, a standalone cutscene runtime and a substantially more polished editor shell.
 
 - Version: **2.0.0 "Nova"**
 - Build: **2026.12**
 - Source: 26 Luau files, about 15,000 lines
 - License: **GPL-3.0** (see [LICENSE](LICENSE))
-- Original project: MIT, Expstudiooficial (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
 
 ---
 
@@ -16,7 +15,7 @@ Expanimator is the successor to [ExpAnimator Studio](https://github.com/Expstudi
 
 | Area | What Expanimator provides |
 | --- | --- |
-| Timeline | Frame-accurate dope sheet, per-joint and per-property channels, multi-select, marquee selection, key dragging, snapping, easing/Bezier editing, copy/cut/paste, undo/redo |
+| Timeline | Frame-accurate dope sheet, per-joint and per-property channels, multi-select, marquee selection, key dragging, snapping, keyframe inspector, interactive Bezier editor, ripple insert/remove, loop-range shading, copy/cut/paste, undo/redo |
 | Rigging | R6, R15, custom Motor6D rigs, skinned Bone rigs, facial controls, rest-pose safety, mirroring, two-bone IK and FABRIK |
 | Animation tools | Smart keying, auto-key, breakdown, retime, scale, reverse, offset, smooth, split, fill, seamless loops, wiggle, dynamic parenting, track groups |
 | Scene animation | Camera, Lighting, Terrain, ColorCorrection, Bloom, Blur, DepthOfField, Atmosphere, lights, particles, beams/trails, highlights, sounds, GUI objects |
@@ -324,7 +323,7 @@ cat scripts/parts/TimelineEngine.core.luau scripts/parts/TimelineEngine.edit.lua
 ### Requirements
 
 - Python 3.10+
-- A Luau CLI toolchain: `luau` and `luau-compile` on your PATH, or point `LUAU_COMPILE` at the compiler binary.
+- A Luau CLI toolchain: `luau` and `luau-compile` on your PATH, or point `LUAU_COMPILE` at the compiler binary and `LUAU` at the interpreter.
 - Optional: Rojo for `default.project.json`.
 
 ### Commands
@@ -343,14 +342,19 @@ luau tests/test_pure.luau
 for f in $(find src -name '*.luau'); do luau-compile "$f" >/dev/null || echo "FAIL $f"; done
 ```
 
-The test suite currently reports **PASS 418/418** for the package build and **PASS 28/28** for the pure-Luau unit tests. It validates:
+The test suite currently reports **PASS 450/450** for the package build (which also runs the pure suite) and **PASS 71/71** for the pure-Luau unit tests. It validates:
 
 - both `.rbxmx` files are valid version-4 XML with real CDATA source;
+- a second build is byte-for-byte deterministic;
 - every module is present exactly once, in the correct folder, and compiles;
 - `MainPlugin` has the correct `RunContext`, is enabled and publishes `ctx.Widget`;
 - the Rojo tree is well-formed;
 - no `loadstring`, global `wait`, `spawn` or `delay` slipped in;
-- keyboard shortcuts, cinema mode, overlay visibility and serializer hardening are wired.
+- keyboard shortcuts, cinema mode, overlay visibility and serializer hardening are wired;
+- the keyframe inspector, interactive Bezier editor, ripple insert/remove and loop-range overlays are present in the packaged plugin;
+- easing, interpolation, utility helpers and signal lifecycles pass 71 focused pure-Luau assertions;
+- the removed third-party notice file is absent and no document references it;
+- documentation, changelog and licensing files are present and consistent.
 
 ---
 
@@ -374,10 +378,9 @@ The test suite currently reports **PASS 418/418** for the package build and **PA
 
 ---
 
-## License and credits
+## License
 
 Expanimator is distributed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
 
-The original **ExpAnimator Studio** by Expstudiooficial is MIT-licensed. Its feature set and public specification inspired this rewrite. The original MIT notice is reproduced in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Thanks to the Roblox Studio plugin community and to everyone who tested, reported bugs and suggested features.

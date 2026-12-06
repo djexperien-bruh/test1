@@ -7,6 +7,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,8 @@ SRC = ROOT / "src"
 DIST = ROOT / "dist"
 _configured_compiler = os.environ.get("LUAU_COMPILE") or shutil.which("luau-compile")
 LUAU_COMPILE = Path(_configured_compiler or "/home/ubuntu/work/luau-src/luau-compile")
+_configured_runtime = os.environ.get("LUAU") or shutil.which("luau") or str(LUAU_COMPILE.parent / "luau")
+LUAU = Path(_configured_runtime)
 MODULE_DIRS = ["Core", "Data", "Animation", "Export", "View", "UI"]
 
 passed = 0
@@ -46,10 +49,9 @@ def compile_source(source: str, name: str) -> tuple[bool, str]:
         result = subprocess.run(
             [str(LUAU_COMPILE), path],
             capture_output=True,
-            text=True,
             timeout=60,
         )
-        return result.returncode == 0, result.stderr.strip()
+        return result.returncode == 0, result.stderr.decode("utf-8", errors="replace").strip()
     finally:
         Path(path).unlink(missing_ok=True)
 
@@ -123,6 +125,34 @@ def test_package(path: Path, expected_context: int) -> None:
         check('type(data.Keys) == "table"' in serializer_source,
               f"{path.name} serializer guards malformed channel keys")
 
+    engine = items.get("Expanimator/Animation/TimelineEngine")
+    if engine is not None:
+        engine_source = prop(engine, "ProtectedString", "Source") or ""
+        check("function TimelineEngine:InsertTime" in engine_source,
+              f"{path.name} engine supports ripple insert")
+        check("function TimelineEngine:RemoveTime" in engine_source,
+              f"{path.name} engine supports ripple remove")
+        check("function TimelineEngine:NudgeSelectedKeys" in engine_source,
+              f"{path.name} engine supports selected-key nudging")
+        check(engine_source.count("function TimelineEngine:InsertTime(") == 1,
+              f"{path.name} InsertTime is defined exactly once")
+
+    drawer = items.get("Expanimator/UI/ToolsDrawerUI")
+    if drawer is not None:
+        drawer_source = prop(drawer, "ProtectedString", "Source") or ""
+        check("function ToolsDrawer:BuildKeyInspector" in drawer_source,
+              f"{path.name} inspector edits selected keys")
+        check("function ToolsDrawer:BuildBezierCanvas" in drawer_source,
+              f"{path.name} inspector has an interactive bezier editor")
+        check("function ToolsDrawer:BuildTimeRange" in drawer_source,
+              f"{path.name} inspector exposes ripple time controls")
+        check("SetKeyBezier" in drawer_source and "NudgeSelectedKeys" in drawer_source,
+              f"{path.name} key inspector calls the new engine APIs")
+
+    if timeline is not None:
+        check('"IN"' in timeline_source and '"OUT"' in timeline_source,
+              f"{path.name} timeline renders loop range labels")
+
     # Every source module must be present exactly once, under its folder.
     expected_modules: set[str] = set()
     for directory in MODULE_DIRS:
@@ -195,12 +225,65 @@ def main() -> int:
             check("Expanimator" in tree,
                   "Rojo project contains Expanimator")
 
+        # A second build must be byte-for-byte identical; deterministic output
+        # makes release artifacts reproducible and easy to verify.
+        def digest(path: Path) -> str:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        artifacts = [DIST / "Expanimator.rbxmx", DIST / "Expanimator_Legacy.rbxmx"]
+        before = {path.name: digest(path) for path in artifacts if path.exists()}
+        rebuild = subprocess.run(
+            [sys.executable, "scripts/build_rbxmx.py"],
+            cwd=ROOT,
+            capture_output=True,
+            timeout=300,
+        )
+        check(rebuild.returncode == 0, "rebuild for reproducibility succeeds")
+        if rebuild.returncode == 0:
+            after = {path.name: digest(path) for path in artifacts if path.exists()}
+            check(before == after, "rebuild is byte-for-byte deterministic")
+
     # Every source file must also pass the compiler independently.
     sources = sorted(SRC.rglob("*.luau"))
     check(len(sources) >= 25, f"at least 25 source files ({len(sources)})")
     for source_path in sources:
         ok, error = compile_source(source_path.read_text(encoding="utf-8"), source_path.name)
         check(ok, f"{source_path.relative_to(SRC)} compiles" + (f": {error}" if error else ""))
+
+    # Documentation and licensing: the original project's notice file was
+    # removed at the author's request; the repository must not reference it.
+    readme_path = ROOT / "README.md"
+    check(readme_path.exists(), "README.md exists")
+    if readme_path.exists():
+        readme = readme_path.read_text(encoding="utf-8")
+        check("THIRD_PARTY_NOTICES" not in readme, "README does not reference removed third-party notices")
+        check("Keyframe Inspector" in readme or "Bezier" in readme,
+              "README documents the keyframe/bezier inspector")
+        check("ripple" in readme.lower(), "README documents ripple time editing")
+    changelog_path = ROOT / "CHANGELOG.md"
+    check(changelog_path.exists(), "CHANGELOG.md exists")
+    if changelog_path.exists():
+        changelog = changelog_path.read_text(encoding="utf-8")
+        check("2.0.0" in changelog, "CHANGELOG contains the 2.0.0 release")
+        check("THIRD_PARTY_NOTICES" not in changelog, "CHANGELOG does not reference removed notices")
+    check(not (ROOT / "THIRD_PARTY_NOTICES.md").exists(), "THIRD_PARTY_NOTICES.md is deleted")
+    check((ROOT / "LICENSE").exists(), "LICENSE exists")
+
+    # The pure Luau suite is part of the package test run.
+    check(LUAU.exists(), "Luau runtime is available for pure tests")
+    if LUAU.exists():
+        pure = subprocess.run(
+            [str(LUAU), str(ROOT / "tests" / "test_pure.luau")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        pure_output = (pure.stdout + pure.stderr).strip()
+        if pure.returncode != 0:
+            print(pure_output)
+        check(pure.returncode == 0, "pure Luau tests pass")
+        check("PASS " in pure_output, "pure Luau tests report a PASS total")
 
     print()
     print(f"PASS {passed} / {passed + failed}")

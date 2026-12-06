@@ -22,7 +22,10 @@ First public release, codename **Nova**.
 - Command palette, full keyboard shortcut set, shortcut help, settings, themes/accents, UI scaling and toasts.
 - Onion skin, motion path, camera frustum, cinema letterbox/vignette/fade and subtitle HUD overlays.
 - Preflight export checks and export statistics.
-- Automated package tests and pure-Luau unit tests.
+- Automated package tests and pure-Luau unit tests (71 pure-Luau assertions plus package/XML/compile validation).
+- Keyframe Inspector: selected-key list, frame nudging, easing style/direction, breakdown weight and an interactive cubic-Bezier editor with presets and draggable handles.
+- Ripple time editing: insert/remove a span at the playhead and move every later key, marker and subtitle; loop points follow the edit.
+- Loop-range shading with IN/OUT labels on the ruler and accent bands across the dope sheet.
 
 ### Changed
 
