@@ -5,6 +5,7 @@
 
 local Constants = require(script.Parent.Parent.Core.Constants)
 local Util = require(script.Parent.Parent.Core.Util)
+local TimelineMath = require(script.Parent.Parent.Core.TimelineMath)
 local Signal = require(script.Parent.Parent.Core.Signal)
 local History = require(script.Parent.Parent.Core.History)
 local ValueCodec = require(script.Parent.Parent.Data.ValueCodec)
@@ -1015,12 +1016,16 @@ end
 function TimelineEngine:SelectKey(trackId: string, channelName: string, keyId: string, additive: boolean?)
 	if not additive then
 		self.KeySelection = {}
+		self.Selection = {}
 	end
+	self.Selection[trackId] = true
+	self.ActiveChannel = { TrackId = trackId, Channel = channelName }
 	if self.KeySelection[keyId] and additive then
 		self.KeySelection[keyId] = nil
 	else
 		self.KeySelection[keyId] = true
 	end
+	self:_PruneSelection()
 	self.SelectionChanged:Fire()
 end
 
@@ -1138,26 +1143,7 @@ function TimelineEngine:MoveSelectedKeys(deltaFrames: number, noUndo: boolean?):
 	end
 	for _, track in ipairs(self.Project.Tracks) do
 		for _, channel in pairs(track.Channels) do
-			table.sort(channel.Keys, function(a, b)
-				return a.Frame < b.Frame
-			end)
-			local seen = {}
-			for index = #channel.Keys, 1, -1 do
-				local key = channel.Keys[index]
-				local bucket = math.floor(key.Frame * 1000 + 0.5)
-				if seen[bucket] then
-					local otherIndex = seen[bucket]
-					local other = channel.Keys[otherIndex]
-					if moving[key] and not moving[other] then
-						table.remove(channel.Keys, otherIndex)
-						seen[bucket] = index > otherIndex and index - 1 or index
-					else
-						table.remove(channel.Keys, index)
-					end
-				else
-					seen[bucket] = index
-				end
-			end
+			channel.Keys = TimelineMath.ResolveKeyCollisions(channel.Keys, moving)
 		end
 	end
 	self:FireChanged()
@@ -2112,10 +2098,7 @@ function TimelineEngine:RemoveTime(frames: number?, atFrame: number?): number
 	self:PushUndo("Remove Time")
 	project.TotalFrames = math.max(1, project.TotalFrames - count)
 	local function adjustLoop(value: number): number
-		if value > at then
-			return value - count
-		end
-		return value
+		return TimelineMath.RemapLoopPointAfterRemoval(value, at, count)
 	end
 	project.LoopIn = math.clamp(adjustLoop(project.LoopIn), 0, project.TotalFrames)
 	project.LoopOut = math.clamp(adjustLoop(project.LoopOut), project.LoopIn, project.TotalFrames)
@@ -2763,65 +2746,58 @@ end
 -- =====================================================================
 -- Editing operations
 -- =====================================================================
-function TimelineEngine:Breakdown(weight: number, onlyChannel: string?): number
-	if not self.Project then
-		return 0
-	end
-	local frame = self:KeyFrameNow()
-	self:PushUndo("Breakdown")
-	self._suspendChanged = true
-	local count = 0
-	for _, track in ipairs(self:ActiveTracks()) do
-		for channelName, channel in pairs(track.Channels) do
-			if (onlyChannel == nil or channelName == onlyChannel) and #channel.Keys > 0 and channelName ~= "Action" and channelName ~= "Events" then
-				local prevKey, nextKey = nil, nil
-				for _, key in ipairs(channel.Keys) do
-					if key.Frame < frame - 0.01 then
-						prevKey = key
-					elseif key.Frame > frame + 0.01 and not nextKey then
-						nextKey = key
-					end
-				end
-				if prevKey and nextKey then
-					local value = Interpolation.LerpValue(prevKey.Value, nextKey.Value, weight)
-					self:AddKeyframe(track.Id, channelName, frame, value)
-					count += 1
-				end
-			end
-		end
-	end
-	self._suspendChanged = false
-	self:EvaluateAtFrame(frame)
-	self:FireChanged()
-	if count == 0 then
-		self:Notify("Breakdown needs a key before and after the playhead", "warn")
-	else
-		self:Notify(("Breakdown %d%% on %d channel(s)"):format(math.floor(weight * 100 + 0.5), count), "ok")
-	end
-	return count
+function TimelineEngine:Breakdown(weight: number, onlyChannel: string?, onlyTrackId: string?): number
+    if not self.Project then
+        return 0
+    end
+    local frame = self:KeyFrameNow()
+    self:PushUndo("Breakdown")
+    self._suspendChanged = true
+    local count = 0
+    local tracks = if onlyTrackId then { self:GetTrack(onlyTrackId) } else self:ActiveTracks()
+    for _, track in ipairs(tracks) do
+        if track then
+            for channelName, channel in pairs(track.Channels) do
+                if (onlyChannel == nil or channelName == onlyChannel) and #channel.Keys > 0 and channelName ~= "Action" and channelName ~= "Events" then
+                    local prevKey, nextKey = nil, nil
+                    for _, key in ipairs(channel.Keys) do
+                        if key.Frame < frame - 0.01 then
+                            prevKey = key
+                        elseif key.Frame > frame + 0.01 and not nextKey then
+                            nextKey = key
+                        end
+                    end
+                    if prevKey and nextKey then
+                        local value = Interpolation.LerpValue(prevKey.Value, nextKey.Value, weight)
+                        self:AddKeyframe(track.Id, channelName, frame, value)
+                        count += 1
+                    end
+                end
+            end
+        end
+    end
+    self._suspendChanged = false
+    self:EvaluateAtFrame(frame)
+    self:FireChanged()
+    if count == 0 then
+        self:Notify("Breakdown needs a key before and after the playhead", "warn")
+    else
+        self:Notify(("Breakdown %d%% on %d channel(s)"):format(math.floor(weight * 100 + 0.5), count), "ok")
+    end
+    return count
 end
 
 function TimelineEngine:NudgeSelectedKeys(delta: number): number
-	local selected = self:SelectedKeys()
-	local step = tonumber(delta) or 0
-	if #selected == 0 or step == 0 then
-		return 0
-	end
-	self:PushUndo("Nudge Keys")
-	local touched = {}
-	for _, entry in ipairs(selected) do
-		entry.Key.Frame = math.max(0, entry.Key.Frame + step)
-		touched[entry.Track.Channels[entry.Channel]] = true
-	end
-	for channel in pairs(touched) do
-		table.sort(channel.Keys, function(a, b)
-			return a.Frame < b.Frame
-		end)
-	end
-	self:FireChanged()
-	self:EvaluateAtFrame(self.Frame)
-	self:Notify(("Nudged %d key(s) by %+d frame(s)"):format(#selected, step), "ok")
-	return #selected
+    local step = tonumber(delta) or 0
+    if #self:SelectedKeys() == 0 or step == 0 then
+        return 0
+    end
+    -- Reuse the regular move path so collisions cannot create ambiguous duplicate
+    -- timestamps inside a channel.
+    local count = self:MoveSelectedKeys(step)
+    self:EvaluateAtFrame(self.Frame)
+    self:Notify(("Nudged %d key(s) by %+d frame(s)"):format(count, step), "ok")
+    return count
 end
 
 function TimelineEngine:ScaleSelected(factor: number)

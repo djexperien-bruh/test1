@@ -2,6 +2,30 @@
 
 All notable changes to Expanimator are documented here. The project follows semantic versioning for the plugin package.
 
+## [2.1.0] — 2026-12-06
+
+Usability and reliability update following a focused UI and behavior audit.
+
+### Changed
+
+- Made the timeline sheet scroll both horizontally and vertically, and placed overflow toolbar controls in a horizontal scroller for narrow dock widths.
+- Made the tools drawer tabs horizontally scrollable and improved header sizing/truncation for constrained layouts.
+- Tightened outliner filtering to compact visible tracks and show a clear empty state when no rows match.
+- Moved dropdowns into a bounded top-level popup with outside-click dismissal; hover restoration now respects active/selected button colors.
+- Numeric inspector sliders now use channel-aware ranges while retaining direct numeric entry beyond slider limits.
+- Selecting a key activates its owning track/channel, and breakdown operations are scoped to that selected target.
+
+### Fixed
+
+- Ripple removal now remaps loop boundaries through deleted spans consistently.
+- Key nudges use collision-safe movement so they cannot create ambiguous duplicate timestamps.
+- The package build now regenerates the combined TimelineEngine from canonical source fragments, preventing stale code from shipping.
+
+### Testing
+
+- Expanded package integration checks to **482/482** and pure-Luau assertions to **81/81**; all source modules compile and both modern and legacy `.rbxmx` builds are deterministic.
+- These checks do not replace a manual Roblox Studio GUI, input, playback and export smoke test.
+
 ## [2.0.0] — 2026-12-06
 
 First public release, codename **Nova**.

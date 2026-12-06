@@ -5,6 +5,7 @@
 
 local Constants = require(script.Parent.Parent.Core.Constants)
 local Util = require(script.Parent.Parent.Core.Util)
+local TimelineMath = require(script.Parent.Parent.Core.TimelineMath)
 local Signal = require(script.Parent.Parent.Core.Signal)
 local History = require(script.Parent.Parent.Core.History)
 local ValueCodec = require(script.Parent.Parent.Data.ValueCodec)
@@ -1015,12 +1016,16 @@ end
 function TimelineEngine:SelectKey(trackId: string, channelName: string, keyId: string, additive: boolean?)
 	if not additive then
 		self.KeySelection = {}
+		self.Selection = {}
 	end
+	self.Selection[trackId] = true
+	self.ActiveChannel = { TrackId = trackId, Channel = channelName }
 	if self.KeySelection[keyId] and additive then
 		self.KeySelection[keyId] = nil
 	else
 		self.KeySelection[keyId] = true
 	end
+	self:_PruneSelection()
 	self.SelectionChanged:Fire()
 end
 
@@ -1138,26 +1143,7 @@ function TimelineEngine:MoveSelectedKeys(deltaFrames: number, noUndo: boolean?):
 	end
 	for _, track in ipairs(self.Project.Tracks) do
 		for _, channel in pairs(track.Channels) do
-			table.sort(channel.Keys, function(a, b)
-				return a.Frame < b.Frame
-			end)
-			local seen = {}
-			for index = #channel.Keys, 1, -1 do
-				local key = channel.Keys[index]
-				local bucket = math.floor(key.Frame * 1000 + 0.5)
-				if seen[bucket] then
-					local otherIndex = seen[bucket]
-					local other = channel.Keys[otherIndex]
-					if moving[key] and not moving[other] then
-						table.remove(channel.Keys, otherIndex)
-						seen[bucket] = index > otherIndex and index - 1 or index
-					else
-						table.remove(channel.Keys, index)
-					end
-				else
-					seen[bucket] = index
-				end
-			end
+			channel.Keys = TimelineMath.ResolveKeyCollisions(channel.Keys, moving)
 		end
 	end
 	self:FireChanged()
@@ -2112,10 +2098,7 @@ function TimelineEngine:RemoveTime(frames: number?, atFrame: number?): number
 	self:PushUndo("Remove Time")
 	project.TotalFrames = math.max(1, project.TotalFrames - count)
 	local function adjustLoop(value: number): number
-		if value > at then
-			return value - count
-		end
-		return value
+		return TimelineMath.RemapLoopPointAfterRemoval(value, at, count)
 	end
 	project.LoopIn = math.clamp(adjustLoop(project.LoopIn), 0, project.TotalFrames)
 	project.LoopOut = math.clamp(adjustLoop(project.LoopOut), project.LoopIn, project.TotalFrames)

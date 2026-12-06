@@ -113,23 +113,25 @@ function TimelineUI:BuildHeader()
 		Position = UDim2.new(0, 0, 0, 32),
 	})
 	self._projectLabel = UIBuilder.Label(header, "No project", {
-		Size = UDim2.new(0, 260, 0, 22),
+		Size = UDim2.new(1, -730, 0, 22),
 		Position = UDim2.new(0, 250, 0, 8),
 		Font = T.FontBold,
 		TextSize = 14,
 		TextColor3 = T.Text,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	self._projectMeta = UIBuilder.Label(header, "Create a project to begin", {
-		Size = UDim2.new(0, 300, 0, 18),
+		Size = UDim2.new(1, -730, 0, 18),
 		Position = UDim2.new(0, 250, 0, 29),
 		TextSize = 10,
 		TextColor3 = T.TextDim,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	local actions = UIBuilder.Frame(header, {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 0),
-		Size = UDim2.new(0, 610, 1, 0),
+		Size = UDim2.new(0, 510, 1, 0),
 	})
 	local function action(text: string, x: number, width: number, callback: () -> (), accent: boolean?)
 		local button = UIBuilder.Button(actions, text, {
@@ -195,9 +197,19 @@ function TimelineUI:BuildToolbar()
 	UIBuilder.Divider(bar, {
 		Position = UDim2.new(0, 0, 1, -1),
 	})
+	local toolScroll = UIBuilder.ScrollingFrame(bar, {
+		Name = "ToolScroll",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -160, 1, 0),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 4,
+	})
+	self._toolScroll = toolScroll
 	local x = 10
 	local function toolButton(text: string, tool: string, width: number?)
-		local button = UIBuilder.Button(bar, text, {
+		local button = UIBuilder.Button(toolScroll, text, {
 			Size = UDim2.new(0, width or 58, 0, 26),
 			Position = UDim2.new(0, x, 0, 5),
 			TextSize = 11,
@@ -216,7 +228,7 @@ function TimelineUI:BuildToolbar()
 	toolButton("Rotate", "Rotate")
 	toolButton("IK", "IK")
 	x += 8
-	local addTrack = UIBuilder.Button(bar, "+ Track", {
+	local addTrack = UIBuilder.Button(toolScroll, "+ Track", {
 		Size = UDim2.new(0, 68, 0, 26),
 		Position = UDim2.new(0, x, 0, 5),
 		BackgroundColor3 = T.AccentDim,
@@ -227,7 +239,7 @@ function TimelineUI:BuildToolbar()
 		self:AddTrackFromSelection()
 	end)
 	x += 72
-	local special = UIBuilder.Dropdown(bar, { "Camera", "Lighting", "Cinema", "Marker", "Subtitle", "Terrain" }, "Special", function(value)
+	local special = UIBuilder.Dropdown(toolScroll, { "Camera", "Lighting", "Cinema", "Marker", "Subtitle", "Terrain" }, "Special", function(value)
 		self.Engine:AddSpecialTrack(value)
 	end)
 	special.Size = UDim2.new(0, 92, 0, 26)
@@ -235,7 +247,7 @@ function TimelineUI:BuildToolbar()
 	special.Text = "+ Special"
 	x += 96
 	local function toggle(text: string, initial: boolean, callback: (boolean) -> (), width: number?)
-		local row = UIBuilder.Toggle(bar, "", initial, callback)
+		local row = UIBuilder.Toggle(toolScroll, "", initial, callback)
 		row.Size = UDim2.new(0, width or 78, 0, 26)
 		row.Position = UDim2.new(0, x, 0, 5)
 		UIBuilder.Label(row, text, {
@@ -315,6 +327,7 @@ function TimelineUI:BuildToolbar()
 		self.PxPerFrame = 6
 		self:RefreshTimeline()
 	end)
+	toolScroll.CanvasSize = UDim2.new(0, x + 12, 0, 0)
 	self:SetTool("Select")
 end
 
@@ -568,6 +581,7 @@ function TimelineUI:BuildTimeline(parent: Instance)
 		Size = UDim2.new(1, 0, 1, -66),
 		ScrollBarThickness = 6,
 		AutomaticCanvasSize = Enum.AutomaticSize.None,
+		ScrollingDirection = Enum.ScrollingDirection.XY,
 	})
 	self._sheet = sheet
 	local content = UIBuilder.Frame(sheet, {
@@ -1226,11 +1240,28 @@ function TimelineUI:RefreshOutliner()
 	end
 	self._trackCount.Text = tostring(#project.Tracks)
 	local filter = string.lower(string.trim(self._outlinerSearch.Text))
-	local rows, total = buildRowMap(project)
-	self._outlinerList.CanvasSize = UDim2.new(0, 0, 0, total + 8)
+	local visibleTracks = {}
 	for _, track in ipairs(project.Tracks) do
+		local targetName = track.Target and track.Target.Name or ""
+		local searchable = string.lower(track.Name .. " " .. track.Kind .. " " .. targetName)
+		if filter == "" or string.find(searchable, filter, 1, true) then
+			table.insert(visibleTracks, track)
+		end
+	end
+	local rows, total = buildRowMap({ Tracks = visibleTracks })
+	self._outlinerList.CanvasSize = UDim2.new(0, 0, 0, total + 8)
+	if #visibleTracks == 0 then
+		UIBuilder.Label(self._outlinerList, filter == "" and "No tracks yet" or "No tracks match this filter", {
+			Size = UDim2.new(1, -16, 0, 38),
+			Position = UDim2.new(0, 8, 0, 12),
+			TextWrapped = true,
+			TextSize = 11,
+			TextColor3 = T.TextFaint,
+		})
+	end
+	for _, track in ipairs(visibleTracks) do
 		local rowInfo = rows[track.Id]
-		if rowInfo and (filter == "" or string.find(string.lower(track.Name), filter, 1, true)) then
+		if rowInfo then
 			self:BuildOutlinerTrack(track, rowInfo)
 			if track.Expanded then
 				for _, channelName in ipairs(track.ChannelOrder or {}) do

@@ -96,6 +96,9 @@ function UIBuilder.Hover(button: GuiButton, normal: Color3?, hover: Color3?)
 	local hoverColor = hover or T.CardHover
 	button.AutoButtonColor = false
 	button.MouseEnter:Connect(function()
+		-- Capture the live state, not the creation-time color: selected tools and
+		-- active tabs can change their background after Hover is connected.
+		base = normal or button.BackgroundColor3
 		button.BackgroundColor3 = hoverColor
 	end)
 	button.MouseLeave:Connect(function()
@@ -344,7 +347,18 @@ function UIBuilder.Dropdown(parent: Instance, options: { any }, selected: any, c
 		TextColor3 = T.TextDim,
 	})
 	local value = selected
-	local menu = nil
+	local menu: Frame? = nil
+	local catcher: TextButton? = nil
+	local function closeMenu()
+		if menu then
+			menu:Destroy()
+			menu = nil
+		end
+		if catcher then
+			catcher:Destroy()
+			catcher = nil
+		end
+	end
 	local function display(option: any): string
 		if type(option) == "table" then
 			return tostring(option.Label or option.Name or option.Value)
@@ -354,25 +368,52 @@ function UIBuilder.Dropdown(parent: Instance, options: { any }, selected: any, c
 	local function choose(option: any)
 		value = option
 		button.Text = display(option)
-		if menu then
-			menu.Visible = false
-		end
+		closeMenu()
 		if callback then
 			callback(option)
 		end
 	end
 	button.MouseButton1Click:Connect(function()
 		if menu then
-			menu:Destroy()
-			menu = nil
+			closeMenu()
 			return
 		end
-		menu = UIBuilder.Frame(button, {
+		local root: Instance = button
+		local node: Instance? = button
+		while node do
+			if node:IsA("LayerCollector") then
+				root = node
+				break
+			end
+			root = node
+			node = node.Parent
+		end
+		local rootGui = root :: any
+		local width = math.max(button.AbsoluteSize.X, 132)
+		local height = math.min(#options * 24 + 6, 220)
+		local origin = rootGui.AbsolutePosition
+		local rootSize = rootGui.AbsoluteSize
+		local x = math.clamp(button.AbsolutePosition.X - origin.X, 0, math.max(0, rootSize.X - width))
+		local y = button.AbsolutePosition.Y - origin.Y + button.AbsoluteSize.Y + 4
+		if y + height > rootSize.Y then
+			y = button.AbsolutePosition.Y - origin.Y - height - 4
+		end
+		y = math.clamp(y, 0, math.max(0, rootSize.Y - height))
+		catcher = Instance.new("TextButton")
+		catcher.Name = "DropdownDismissLayer"
+		catcher.BackgroundTransparency = 1
+		catcher.BorderSizePixel = 0
+		catcher.Text = ""
+		catcher.Size = UDim2.fromScale(1, 1)
+		catcher.ZIndex = 9998
+		catcher.Parent = root
+		catcher.MouseButton1Click:Connect(closeMenu)
+		menu = UIBuilder.Frame(root, {
 			Name = "DropdownMenu",
 			BackgroundColor3 = T.Card,
-			Size = UDim2.new(1, 0, 0, math.min(#options * 24 + 6, 220)),
-			Position = UDim2.new(0, 0, 1, 4),
-			ZIndex = 60,
+			Size = UDim2.new(0, width, 0, height),
+			Position = UDim2.new(0, x, 0, y),
+			ZIndex = 9999,
 			ClipsDescendants = true,
 		})
 		UIBuilder.Corner(menu, 6)
@@ -381,6 +422,7 @@ function UIBuilder.Dropdown(parent: Instance, options: { any }, selected: any, c
 			BackgroundTransparency = 1,
 			Size = UDim2.fromScale(1, 1),
 			ScrollBarThickness = 4,
+			ZIndex = 10000,
 		})
 		UIBuilder.Padding(scroll, 3)
 		local layout = Instance.new("UIListLayout")
@@ -393,6 +435,7 @@ function UIBuilder.Dropdown(parent: Instance, options: { any }, selected: any, c
 				LayoutOrder = index,
 				BackgroundTransparency = option == value and 0.75 or 1,
 				TextXAlignment = Enum.TextXAlignment.Left,
+				ZIndex = 10001,
 			})
 			item.MouseButton1Click:Connect(function()
 				choose(option)

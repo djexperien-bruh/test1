@@ -4,8 +4,8 @@
 
 Expanimator is the successor to ExpAnimator Studio. It keeps the workflow that made the original useful — rig posing, a dope sheet, keying, IK, pose tools and one-click export — and rebuilds the implementation around a safer data model, a real undo history, transactional export, a standalone cutscene runtime and a substantially more polished editor shell.
 
-- Version: **2.0.0 "Nova"**
-- Build: **2026.12**
+- Version: **2.1.0 "Nova"**
+- Build: **2026.12.1**
 - Source: 26 Luau files, about 15,000 lines
 - License: **GPL-3.0** (see [LICENSE](LICENSE))
 
@@ -22,7 +22,7 @@ Expanimator is the successor to ExpAnimator Studio. It keeps the workflow that m
 | Cutscenes | Camera tracks, cinema letterbox/vignette/fade, subtitles, markers/events, runtime player, exported playable package |
 | Projects | Project hub, search/sort, rename/duplicate/delete, JSON import/export, legacy KeyframeSequence import, auto-save and recovery |
 | Export | `KeyframeSequence`, `CurveAnimation`, and a self-contained cutscene package with `SceneData`, `RuntimePlayer` and a play script |
-| Editor UX | Command palette, full keyboard shortcuts, cinema mode, onion skin, motion path, camera frustum, themes/accents, UI scaling, tooltips, toasts, preflight checks |
+| Editor UX | Responsive toolbar and drawer tabs, horizontally navigable dope sheet, searchable outliner with empty state, bounded dropdowns, command palette, keyboard shortcuts, cinema mode, onion skin, themes/accents, UI scaling, toasts and preflight checks |
 
 Everything is programmatic Luau. There are no image assets, no external modules, no HTTP dependencies, and no `loadstring`.
 
@@ -342,7 +342,7 @@ luau tests/test_pure.luau
 for f in $(find src -name '*.luau'); do luau-compile "$f" >/dev/null || echo "FAIL $f"; done
 ```
 
-The test suite currently reports **PASS 450/450** for the package build (which also runs the pure suite) and **PASS 71/71** for the pure-Luau unit tests. It validates:
+The test suite currently reports **PASS 482/482** for the package build (which also runs the pure suite) and **PASS 81/81** for the pure-Luau unit tests. It validates:
 
 - both `.rbxmx` files are valid version-4 XML with real CDATA source;
 - a second build is byte-for-byte deterministic;
@@ -352,9 +352,14 @@ The test suite currently reports **PASS 450/450** for the package build (which a
 - no `loadstring`, global `wait`, `spawn` or `delay` slipped in;
 - keyboard shortcuts, cinema mode, overlay visibility and serializer hardening are wired;
 - the keyframe inspector, interactive Bezier editor, ripple insert/remove and loop-range overlays are present in the packaged plugin;
-- easing, interpolation, utility helpers and signal lifecycles pass 71 focused pure-Luau assertions;
+- UI navigation, filtered outliner state, dropdown dismissal, numeric inspector ranges, active-channel selection and track-scoped breakdown are wired into both packages;
+- timeline engine packaging is regenerated from its canonical source fragments, preventing stale combined code from shipping;
+- ripple loop remapping and duplicate-key collision behavior are covered by deterministic helper tests;
+- easing, interpolation, utility helpers and signal lifecycles pass 81 focused pure-Luau assertions;
 - the removed third-party notice file is absent and no document references it;
 - documentation, changelog and licensing files are present and consistent.
+
+These automated checks do not emulate Roblox Studio's live GUI/input/runtime environment. Run the manual smoke-test checklist in Studio before relying on a production animation or export.
 
 ---
 

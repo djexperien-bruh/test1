@@ -148,6 +148,32 @@ def test_package(path: Path, expected_context: int) -> None:
               f"{path.name} inspector exposes ripple time controls")
         check("SetKeyBezier" in drawer_source and "NudgeSelectedKeys" in drawer_source,
               f"{path.name} key inspector calls the new engine APIs")
+        check("TimelineMath.NumericRange" in drawer_source,
+              f"{path.name} numeric inspector uses channel-aware ranges")
+        check("Breakdown(weight / 100, active.Channel, active.TrackId)" in drawer_source,
+              f"{path.name} breakdown is scoped to the active track and channel")
+
+    if timeline is not None:
+        check("ScrollingDirection = Enum.ScrollingDirection.XY" in timeline_source,
+              f"{path.name} dope sheet supports horizontal and vertical navigation")
+        check('Name = "ToolScroll"' in timeline_source and "ScrollingDirection = Enum.ScrollingDirection.X" in timeline_source,
+              f"{path.name} toolbar remains usable at narrow dock widths")
+        check('"No tracks match this filter"' in timeline_source,
+              f"{path.name} outliner displays an empty-filter state")
+
+    ui_builder = items.get("Expanimator/UI/UIBuilder")
+    if ui_builder is not None:
+        ui_builder_source = prop(ui_builder, "ProtectedString", "Source") or ""
+        check("DropdownDismissLayer" in ui_builder_source and "math.clamp" in ui_builder_source,
+              f"{path.name} dropdown menus dismiss and stay inside the plugin window")
+
+    if engine is not None:
+        check("TimelineMath.ResolveKeyCollisions" in engine_source,
+              f"{path.name} key movement resolves duplicate timestamps")
+        check("TimelineMath.RemapLoopPointAfterRemoval" in engine_source,
+              f"{path.name} ripple removal collapses loop points inside the deleted span")
+        check("onlyTrackId" in engine_source and "self.ActiveChannel = { TrackId = trackId, Channel = channelName }" in engine_source,
+              f"{path.name} key selection activates the relevant inspector target")
 
     if timeline is not None:
         check('"IN"' in timeline_source and '"OUT"' in timeline_source,
@@ -212,6 +238,11 @@ def main() -> int:
     check(result.returncode == 0, "build script succeeds")
 
     if result.returncode == 0:
+        engine_core = (ROOT / "scripts" / "parts" / "TimelineEngine.core.luau").read_text(encoding="utf-8").rstrip()
+        engine_edits = (ROOT / "scripts" / "parts" / "TimelineEngine.edit.luau").read_text(encoding="utf-8").strip()
+        combined_engine = (SRC / "Animation" / "TimelineEngine.luau").read_text(encoding="utf-8")
+        check(combined_engine == engine_core + "\n\n" + engine_edits + "\n",
+              "build regenerates TimelineEngine from canonical core/edit fragments")
         test_package(DIST / "Expanimator.rbxmx", 3)
         test_package(DIST / "Expanimator_Legacy.rbxmx", 0)
 

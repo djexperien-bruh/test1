@@ -62,6 +62,15 @@ def read_module(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def regenerate_timeline_engine() -> None:
+    """Build the shipped engine module from its two canonical source fragments."""
+    core = read_module(ROOT / "scripts" / "parts" / "TimelineEngine.core.luau").rstrip()
+    edits = read_module(ROOT / "scripts" / "parts" / "TimelineEngine.edit.luau").strip()
+    if not core.startswith("-- Expanimator Studio — TimelineEngine") or not edits.endswith("return TimelineEngine"):
+        raise SystemExit("TimelineEngine source fragments are missing their expected boundaries")
+    (SRC / "Animation" / "TimelineEngine.luau").write_text(core + "\n\n" + edits + "\n", encoding="utf-8")
+
+
 def regenerate_runtime_source() -> None:
     runtime = read_module(SRC / "Export" / "RuntimePlayer.luau")
     if "]==]" in runtime:
@@ -122,6 +131,7 @@ def write_rojo_project() -> None:
 
 
 def main() -> int:
+    regenerate_timeline_engine()
     regenerate_runtime_source()
     DIST.mkdir(exist_ok=True)
     modern = build_tree(3)

@@ -5,9 +5,9 @@
 
 local Constants = {}
 
-Constants.VERSION = "2.0.0"
+Constants.VERSION = "2.1.0"
 Constants.VERSION_NAME = "Nova"
-Constants.BUILD = "2026.12"
+Constants.BUILD = "2026.12.1"
 
 local function rgb(hex: string): Color3
 	local n = tonumber(hex, 16) or 0

@@ -4,6 +4,8 @@
 
 local Constants = require(script.Parent.Parent.Core.Constants)
 local Util = require(script.Parent.Parent.Core.Util)
+local TimelineMath = require(script.Parent.Parent.Core.TimelineMath)
+local Interpolation = require(script.Parent.Parent.Animation.Interpolation)
 local UIBuilder = require(script.Parent.UIBuilder)
 
 local T = Constants.Theme
@@ -40,9 +42,13 @@ function ToolsDrawer:Build(parent: Instance)
 		BackgroundColor3 = T.Panel,
 		Size = UDim2.fromScale(1, 1),
 	})
-	local tabBar = UIBuilder.Frame(root, {
+	local tabBar = UIBuilder.ScrollingFrame(root, {
 		BackgroundColor3 = T.PanelDark,
 		Size = UDim2.new(1, 0, 0, 34),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.X,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0,
 	})
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -256,9 +262,15 @@ function ToolsDrawer:BuildInspector()
 			end)
 		elseif typeName == "number" then
 			local numericValue = current
-			UIBuilder.Slider(valueContent, active.Channel, 0, 1, current, function(value)
+			local minimum, maximum = TimelineMath.NumericRange(active.Channel, current)
+			local _, numberBox = UIBuilder.NumberField(valueContent, "Value", current, function(value)
 				numericValue = value
 			end)
+			UIBuilder.Slider(valueContent, active.Channel, minimum, maximum, math.clamp(current, minimum, maximum), function(value)
+				numericValue = value
+				numberBox.Text = string.format("%.4g", value)
+			end)
+			hint(valueContent, ("Slider %.4g–%.4g; enter values outside this range directly."):format(minimum, maximum))
 			local keyButton = UIBuilder.Button(valueContent, "Key value", {
 				Size = UDim2.new(1, 0, 0, 28),
 				BackgroundColor3 = T.AccentDim,
@@ -567,14 +579,14 @@ function ToolsDrawer:BuildKeyInspector(track: any, active: any)
 	UIBuilder.Slider(content, "Breakdown weight (%)", 0, 100, 50, function(value)
 		weight = value
 	end)
-	local breakdown = UIBuilder.Button(content, "Apply breakdown on active channel", {
+	local breakdown = UIBuilder.Button(content, "Break down active channel on this track", {
 		Size = UDim2.new(1, 0, 0, 26),
 	})
 	breakdown.MouseButton1Click:Connect(function()
-		self.Engine:Breakdown(weight / 100, active.Channel)
+		self.Engine:Breakdown(weight / 100, active.Channel, active.TrackId)
 		self:Refresh()
 	end)
-	local bez = first.Key.Bezier or { 0.42, 0, 0.58, 1 }
+	local bez = Interpolation.BezierFromKey(first.Key)
 	UIBuilder.Label(content, ("BEZIER  %.2f, %.2f, %.2f, %.2f — drag the handles"):format(bez[1], bez[2], bez[3], bez[4]), {
 		Size = UDim2.new(1, 0, 0, 16),
 		TextSize = 10,

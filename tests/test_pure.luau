@@ -10,6 +10,7 @@ end
 local Interpolation = require("../src/Animation/Interpolation")
 local Signal = require("../src/Core/Signal")
 local Util = require("../src/Core/Util")
+local TimelineMath = require("../src/Core/TimelineMath")
 
 local passed = 0
 local failed = 0
@@ -151,6 +152,25 @@ check(near(Interpolation.KeySlope({}, 1), 0), "missing key has zero slope")
 local noiseA = Interpolation.Perlin1D(1.5, 42)
 local noiseB = Interpolation.Perlin1D(1.5, 42)
 check(near(noiseA, noiseB) and noiseA >= -1 and noiseA <= 1, "perlin is deterministic and bounded")
+
+-- Timeline behavior helpers ---------------------------------------------
+local fovMin, fovMax = TimelineMath.NumericRange("FieldOfView", 70)
+check(fovMin == 1 and fovMax == 120, "camera FOV uses a camera-safe slider range")
+local clockMin, clockMax = TimelineMath.NumericRange("ClockTime", 12)
+check(clockMin == 0 and clockMax == 24, "clock time uses a 24-hour slider range")
+local arbitraryMin, arbitraryMax = TimelineMath.NumericRange("CustomProperty", 5)
+check(arbitraryMin == 0 and arbitraryMax == 10, "unknown numeric channels get a usable dynamic slider range")
+check(TimelineMath.RemapLoopPointAfterRemoval(5, 10, 10) == 5, "ripple removal preserves loop points before the span")
+check(TimelineMath.RemapLoopPointAfterRemoval(10, 10, 10) == 10, "ripple removal preserves loop points at span start")
+check(TimelineMath.RemapLoopPointAfterRemoval(15, 10, 10) == 10, "ripple removal collapses loop points inside span")
+check(TimelineMath.RemapLoopPointAfterRemoval(20, 10, 10) == 10, "ripple removal maps span end onto its start")
+check(TimelineMath.RemapLoopPointAfterRemoval(25, 10, 10) == 15, "ripple removal shifts later loop points left")
+local stationary = { Id = "a", Frame = 10, Value = "stationary" }
+local moving = { Id = "b", Frame = 10, Value = "moved" }
+local collisionKeys = TimelineMath.ResolveKeyCollisions({ stationary, moving }, { [moving] = true })
+check(#collisionKeys == 1 and collisionKeys[1] == moving, "key collision preserves the intentionally moved key")
+local duplicateKeys = TimelineMath.ResolveKeyCollisions({ { Id = "c", Frame = 3 }, { Id = "d", Frame = 3 } }, {})
+check(#duplicateKeys == 1 and duplicateKeys[1].Id == "d", "legacy duplicate frame collisions resolve deterministically")
 
 -- Utility helpers ------------------------------------------------------
 check(Util.Clamp(5, 0, 3) == 3 and Util.Clamp(-1, 0, 3) == 0, "clamp bounds")
